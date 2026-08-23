@@ -1,58 +1,135 @@
-import { KM_LIMIT, DAYS_LIMIT, AFOCAT_WARNING_DAYS, REVIEW_WARNING_DAYS, EXTINGUISHER_WARNING_DAYS, STATUS } from './constants';
+import {
+    OIL_KM_LIMIT, OIL_DAYS_LIMIT, OIL_KM_WARNING, OIL_DAYS_WARNING,
+    GREASE_KM_LIMIT, GREASE_CHANGES_LIMIT, GREASE_KM_WARNING, GREASE_CHANGES_WARNING,
+    DOC_DAYS_WARNING, STATUS,
+} from './constants';
+
+const MS_PER_DAY = 1000 * 60 * 60 * 24;
+
+function daysSince(dateStr) {
+    if (!dateStr) return 0;
+    const past = new Date(dateStr);
+    const now = new Date();
+    return Math.floor((now - past) / MS_PER_DAY);
+}
+
+function daysUntil(dateStr) {
+    if (!dateStr) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const target = new Date(dateStr);
+    target.setHours(0, 0, 0, 0);
+    return Math.round((target - today) / MS_PER_DAY);
+}
+
+/** Estado del cambio de aceite de motor: vence por km O por tiempo, lo que llegue primero. */
+export function getOilStatus(currentKm, lastServiceKm, lastServiceDate) {
+    const kmSince = Math.max(0, (currentKm ?? 0) - (lastServiceKm ?? 0));
+    const kmRemaining = OIL_KM_LIMIT - kmSince;
+    const daysElapsed = daysSince(lastServiceDate);
+    const daysRemaining = OIL_DAYS_LIMIT - daysElapsed;
+
+    let status = STATUS.OK;
+    if (kmRemaining <= 0 || daysRemaining <= 0) status = STATUS.DANGER;
+    else if (kmRemaining <= OIL_KM_WARNING || daysRemaining <= OIL_DAYS_WARNING) status = STATUS.WARNING;
+
+    return { status, kmRemaining, daysRemaining, kmSince, daysElapsed };
+}
+
+/** Estado del cambio de grasa/aceite de caja: vence por km O por N cambios de aceite, lo que llegue primero. */
+export function getGreaseStatus(currentKm, lastGreaseKm, changesSinceGrease) {
+    const kmSince = Math.max(0, (currentKm ?? 0) - (lastGreaseKm ?? 0));
+    const kmRemaining = GREASE_KM_LIMIT - kmSince;
+    const changes = changesSinceGrease ?? 0;
+    const changesRemaining = GREASE_CHANGES_LIMIT - changes;
+
+    let status = STATUS.OK;
+    if (kmRemaining <= 0 || changesRemaining <= 0) status = STATUS.DANGER;
+    else if (kmRemaining <= GREASE_KM_WARNING || changesRemaining <= GREASE_CHANGES_WARNING) status = STATUS.WARNING;
+
+    return { status, kmRemaining, changesRemaining, changesSinceGrease: changes };
+}
+
+/** Estado de un documento con fecha de vencimiento (AFOCAT, revisión técnica, extintor). */
+export function getDocStatus(expiryDate, warningDays = DOC_DAYS_WARNING) {
+    if (!expiryDate) return { status: STATUS.OK, daysRemaining: null };
+    const daysRemaining = daysUntil(expiryDate);
+
+    let status = STATUS.OK;
+    if (daysRemaining < 0) status = STATUS.DANGER;
+    else if (daysRemaining <= warningDays) status = STATUS.WARNING;
+
+    return { status, daysRemaining };
+}
+
+const worstOf = (...statuses) => {
+    if (statuses.includes(STATUS.DANGER)) return STATUS.DANGER;
+    if (statuses.includes(STATUS.WARNING)) return STATUS.WARNING;
+    return STATUS.OK;
+};
 
 /**
- * Calculate vehicle status based on maintenance and document dates
- * @param {number} currentKm - Current kilometrage
- * @param {number} lastServiceKm - Last service kilometrage
- * @param {string} lastServiceDateStr - Last service date ISO string
- * @param {string} afocatDateStr - AFOCAT expiration date
- * @param {string} reviewDateStr - Technical review expiration date
- * @param {string} extinguisherDateStr - Fire extinguisher expiration date
- * @returns {Object} Status object with all calculated values
+ * Calcula el estado completo de un taxi a partir de sus datos.
+ * Se usa tanto para las tarjetas individuales como para el dashboard de vencimientos.
  */
-export const calculateStatus = (currentKm, lastServiceKm, lastServiceDateStr, afocatDateStr, reviewDateStr, extinguisherDateStr) => {
-    // Maintenance (Oil/Filters)
-    const kmDiff = currentKm - lastServiceKm;
-    const kmProgress = Math.min((kmDiff / KM_LIMIT) * 100, 100);
+export function calculateStatus(taxi) {
+    const oil = getOilStatus(taxi.currentKm, taxi.lastServiceKm, taxi.lastServiceDate);
+    const grease = getGreaseStatus(taxi.currentKm, taxi.lastGreaseKm, taxi.changesSinceGrease);
+    const afocat = getDocStatus(taxi.afocatDate);
+    const review = getDocStatus(taxi.reviewDate);
+    const extinguisher = getDocStatus(taxi.extinguisherDate);
 
-    const lastDate = new Date(lastServiceDateStr);
-    const today = new Date();
-    const timeDiff = Math.abs(today - lastDate);
-    const daysDiff = Math.ceil(timeDiff / (1000 * 60 * 60 * 24));
-    const timeProgress = Math.min((daysDiff / DAYS_LIMIT) * 100, 100);
+    const maintStatus = worstOf(oil.status, grease.status);
+    const docsStatus = worstOf(afocat.status, review.status, extinguisher.status);
+    const generalStatus = worstOf(maintStatus, docsStatus);
 
-    let maintStatus = STATUS.OK;
-    if (kmDiff >= KM_LIMIT || daysDiff >= DAYS_LIMIT) {
-        maintStatus = STATUS.DANGER;
-    } else if (kmDiff >= KM_LIMIT * 0.9 || daysDiff >= DAYS_LIMIT * 0.9) {
-        maintStatus = STATUS.WARNING;
+    return { oil, grease, afocat, review, extinguisher, maintStatus, docsStatus, generalStatus };
+}
+
+/**
+ * Construye la lista de "próximos vencimientos" de toda la flota, ordenada por
+ * urgencia. Cada item referencia el taxi + qué está por vencer + con qué margen.
+ */
+export function buildUpcomingList(taxis) {
+    const items = [];
+
+    for (const taxi of taxis) {
+        const s = calculateStatus(taxi);
+
+        const pushIfRelevant = (kind, label, detail, status, sortValue) => {
+            if (status === STATUS.OK) return;
+            items.push({ taxiId: taxi.id, plate: taxi.plate, model: taxi.model, kind, label, detail, status, sortValue });
+        };
+
+        pushIfRelevant('oil', 'Cambio de Aceite', formatOilDetail(s.oil), s.oil.status, Math.min(s.oil.kmRemaining, s.oil.daysRemaining * 100));
+        pushIfRelevant('grease', 'Grasa de Caja', formatGreaseDetail(s.grease), s.grease.status, Math.min(s.grease.kmRemaining, s.grease.changesRemaining * 5000));
+        pushIfRelevant('afocat', 'AFOCAT', formatDocDetail(s.afocat), s.afocat.status, s.afocat.daysRemaining ?? 9999);
+        pushIfRelevant('review', 'Revisión Técnica', formatDocDetail(s.review), s.review.status, s.review.daysRemaining ?? 9999);
+        pushIfRelevant('extinguisher', 'Extintor', formatDocDetail(s.extinguisher), s.extinguisher.status, s.extinguisher.daysRemaining ?? 9999);
     }
 
-    // Documents
-    const getDocStatus = (dateStr, warningDays) => {
-        if (!dateStr) return { status: STATUS.DANGER, days: -1 };
-        const expDate = new Date(dateStr);
-        const diffTime = expDate - today;
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    // Vencidos primero, luego por menor margen restante.
+    return items.sort((a, b) => {
+        if (a.status !== b.status) return a.status === STATUS.DANGER ? -1 : 1;
+        return a.sortValue - b.sortValue;
+    });
+}
 
-        let status = STATUS.OK;
-        if (diffDays <= 0) status = STATUS.DANGER;
-        else if (diffDays <= warningDays) status = STATUS.WARNING;
+function formatOilDetail({ kmRemaining, daysRemaining }) {
+    if (kmRemaining <= 0) return `Excedido por ${Math.abs(kmRemaining).toLocaleString()} km`;
+    if (daysRemaining <= 0) return `Vencido hace ${Math.abs(daysRemaining)} día(s)`;
+    return `Faltan ${kmRemaining.toLocaleString()} km o ${daysRemaining} día(s)`;
+}
 
-        return { status, days: diffDays };
-    };
+function formatGreaseDetail({ kmRemaining, changesRemaining }) {
+    if (kmRemaining <= 0) return `Excedido por ${Math.abs(kmRemaining).toLocaleString()} km`;
+    if (changesRemaining <= 0) return `Excedido en cambios de aceite`;
+    return `Faltan ${kmRemaining.toLocaleString()} km o ${changesRemaining} cambio(s)`;
+}
 
-    const afocat = getDocStatus(afocatDateStr, AFOCAT_WARNING_DAYS);
-    const review = getDocStatus(reviewDateStr, REVIEW_WARNING_DAYS);
-    const extinguisher = getDocStatus(extinguisherDateStr, EXTINGUISHER_WARNING_DAYS);
-
-    // General status (worst of all)
-    let generalStatus = STATUS.OK;
-    if (maintStatus === STATUS.DANGER || afocat.status === STATUS.DANGER || review.status === STATUS.DANGER || extinguisher.status === STATUS.DANGER) {
-        generalStatus = STATUS.DANGER;
-    } else if (maintStatus === STATUS.WARNING || afocat.status === STATUS.WARNING || review.status === STATUS.WARNING || extinguisher.status === STATUS.WARNING) {
-        generalStatus = STATUS.WARNING;
-    }
-
-    return { kmDiff, kmProgress, daysDiff, timeProgress, maintStatus, afocat, review, extinguisher, generalStatus };
-};
+function formatDocDetail({ daysRemaining }) {
+    if (daysRemaining === null) return 'Sin fecha registrada';
+    if (daysRemaining < 0) return `Vencido hace ${Math.abs(daysRemaining)} día(s)`;
+    if (daysRemaining === 0) return 'Vence hoy';
+    return `Vence en ${daysRemaining} día(s)`;
+}
