@@ -77,20 +77,20 @@ function StatusRow({ icon: Icon, label, status, detail }) {
                 <span className="truncate">{label}</span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-                <span className="text-xs text-slate-400 hidden sm:inline">{detail}</span>
+                <span className="text-xs text-slate-400 font-mono">{detail}</span>
                 <StatusBadge status={status} />
             </div>
         </div>
     );
 }
 
-function detailOil({ kmRemaining, daysRemaining }) {
+function detailOil({ nextChangeKm, kmRemaining, daysRemaining }) {
     if (kmRemaining <= 0 || daysRemaining <= 0) return 'vencido';
-    return `${kmRemaining.toLocaleString()} km / ${daysRemaining} d`;
+    return `próx. ${nextChangeKm.toLocaleString()} km`;
 }
-function detailGrease({ kmRemaining, changesRemaining }) {
+function detailGrease({ nextChangeKm, kmRemaining, changesRemaining }) {
     if (kmRemaining <= 0 || changesRemaining <= 0) return 'vencido';
-    return `${kmRemaining.toLocaleString()} km / ${changesRemaining} camb.`;
+    return `próx. ${nextChangeKm.toLocaleString()} km`;
 }
 function detailDoc({ daysRemaining }) {
     if (daysRemaining === null) return 'sin fecha';
