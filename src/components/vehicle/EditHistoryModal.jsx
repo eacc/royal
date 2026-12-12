@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import Modal from '../common/Modal';
 import { FILTERS } from '../../utils/constants';
 
-const ALL_FILTERS = [FILTERS.OIL, FILTERS.AIR, FILTERS.FUEL, FILTERS.GREASE];
+const ALL_FILTERS = [FILTERS.OIL, FILTERS.AIR, FILTERS.GREASE];
 
 export default function EditHistoryModal({ isOpen, log, onClose, onSubmit }) {
     const [date, setDate] = useState('');

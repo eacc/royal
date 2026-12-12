@@ -30,6 +30,7 @@ export default function TaxiCard({ taxi, onMaintenance, onDelete, onViewHistory,
                     </button>
                 </div>
                 <p className="text-xs text-slate-400 font-mono mt-2">{(taxi.currentKm ?? 0).toLocaleString()} km actuales</p>
+                <p className="text-xs text-slate-400 font-mono">{status.oil.daysRemaining} días para próximo cambio de aceite</p>
             </div>
 
             <div className="p-4 space-y-2.5 flex-1">

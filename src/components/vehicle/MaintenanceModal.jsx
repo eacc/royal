@@ -96,8 +96,6 @@ export default function MaintenanceModal({ isOpen, taxi, onClose, onSubmit }) {
                             onChange={(v) => setFilters((f) => ({ ...f, oilFilter: v }))} />
                         <FilterCheckbox icon={Wind} label="Filtro de Aire" checked={filters.airFilter}
                             onChange={(v) => setFilters((f) => ({ ...f, airFilter: v }))} />
-                        <FilterCheckbox icon={Droplet} label="Filtro de Combustible" checked={filters.fuelFilter}
-                            onChange={(v) => setFilters((f) => ({ ...f, fuelFilter: v }))} />
                     </div>
                 </div>
 

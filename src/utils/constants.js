@@ -17,7 +17,6 @@ export const DOC_DAYS_WARNING = 15;     // documentos: avisa 15 días antes de v
 export const FILTERS = {
     OIL: 'Filtro de Aceite',
     AIR: 'Filtro de Aire',
-    FUEL: 'Filtro de Combustible',
     GREASE: 'Grasa de Caja',
 };
 
