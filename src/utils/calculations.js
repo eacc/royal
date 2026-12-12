@@ -33,7 +33,9 @@ export function getOilStatus(currentKm, lastServiceKm, lastServiceDate) {
     if (kmRemaining <= 0 || daysRemaining <= 0) status = STATUS.DANGER;
     else if (kmRemaining <= OIL_KM_WARNING || daysRemaining <= OIL_DAYS_WARNING) status = STATUS.WARNING;
 
-    return { status, kmRemaining, daysRemaining, kmSince, daysElapsed };
+    const nextChangeKm = (lastServiceKm ?? 0) + OIL_KM_LIMIT;
+
+    return { status, kmRemaining, daysRemaining, kmSince, daysElapsed, nextChangeKm };
 }
 
 /** Estado del cambio de grasa/aceite de caja: vence por km O por N cambios de aceite, lo que llegue primero. */
@@ -47,7 +49,9 @@ export function getGreaseStatus(currentKm, lastGreaseKm, changesSinceGrease) {
     if (kmRemaining <= 0 || changesRemaining <= 0) status = STATUS.DANGER;
     else if (kmRemaining <= GREASE_KM_WARNING || changesRemaining <= GREASE_CHANGES_WARNING) status = STATUS.WARNING;
 
-    return { status, kmRemaining, changesRemaining, changesSinceGrease: changes };
+    const nextChangeKm = (lastGreaseKm ?? 0) + GREASE_KM_LIMIT;
+
+    return { status, kmRemaining, changesRemaining, changesSinceGrease: changes, nextChangeKm };
 }
 
 /** Estado de un documento con fecha de vencimiento (AFOCAT, revisión técnica, extintor). */
